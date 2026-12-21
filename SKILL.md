@@ -955,7 +955,14 @@ content that will be rejected.
     mode, managed mode included** — show the old and new value per field and
     pass it to `apply_precheck_fix` only after they agree. Categories the
     platform will *not* touch come back under `blocked`; those are the ones that
-    genuinely need a human. `get_health_report` after
+    genuinely need a human. Issues that come back under `manual` (today:
+    `tight_multi_person` — a close-up whose framing contract wants two or more
+    people, which the shot-size gate keeps rejecting as too wide) carry three
+    fix options instead of a proposal: widen to medium, `split_shot` into a
+    shot/reverse-shot pair, or keep the close-up with the secondary person only
+    partly visible or off-screen and then `rederive_shot_contract` so the
+    contract asks for one person. Let the user pick; never send them to
+    `apply_precheck_fix`. `get_health_report` after
     storyboards; `get_characters` after portraits to confirm every on-screen
     character has an image and a sheet; `get_storyboards` after frames and after
     videos to read `frame_status` / `video_status` / `fail_reason` / `fail_hint`

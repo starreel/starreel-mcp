@@ -1280,6 +1280,10 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '既要站立又要坐姿;标中景/近景却写奔跑追逐、整个人腾空跃起这类全身动作——画完整只能拉到脚,' +
       '会被景别闸反复拒;客户写明「腰部以上」等局部取景的不报),这类镜**任何正确的图都满足不了**,不改就会反复被拒并反复扣费,' +
       '出现时应先按提示改分镜再出图,而不是重试。\n' +
+      '⑤**特写里要多人同框(kind=tight-multi-person,只提示不拦)**:标特写/大特写,构图契约却要 2 人及以上同框——' +
+      '特写只装得下一张脸,模型为画全几个人会退成中景,被景别闸判画宽反复拒、每次扣费(出图后的裁切救援只救单人镜)。' +
+      '修法三选一,讲给客户选:放宽到中景/中全景;split_shot 拆成正反打两镜;或保留特写、让次要人物只露局部或出画外,' +
+      '再 rederive_shot_contract 把契约人数重推为 1(只改描述不改契约,闸仍按多人要求)。近景多人、过肩构图不报;写明双人特写的照样提示但属有意构图。\n' +
       '★**怎么改不用你猜**:调 plan_precheck_fix 让平台算出提案(哪一镜、把什么改成什么),' +
       '再用 apply_precheck_fix 落库' + MODE_DECIDES('采纳哪几条,托管=全部采纳;带 requires_customer_consent 的提案除外') + '——比你自己用 update_shot 盲改稳,' +
       '那条路绕开了乐观锁与落库前复核。部分类别系统不替你改(提案里的 blocked),那些才需要人工调。\n' +
@@ -1334,6 +1338,10 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       + '曾实测同一批提案里近半是判据误报,静默改会把本来正确的分镜改坏。\n'
       + '★返回的 blocked 列出「系统不替你改」的类别:那些要人工按 run_precheck 的提示调整分镜。'
       + '看到 blocked 不等于没问题,反而是**必须人工处理**的那部分。\n'
+      + '★返回的 manual 是「只给人工修法、没有可 apply 提案」的问题(目前只有 task=tight_multi_person:特写里要多人同框):'
+      + '每条带 shot_id / note / options(三条修法)。改景别、拆镜、改人数是创作决定,平台不替客户选——把 options 讲给客户,'
+      + '客户选定后用 update_shot(改 shot_type 或描述)/ split_shot 去改;选了「次要人物只露局部或出画外」的,改完描述必须对该镜 rederive_shot_contract,'
+      + '否则契约仍按多人出图。manual 不传给 apply_precheck_fix。\n'
       + '不传 shot_id 就算整集;只想修某一镜就传它。',
     {
       episode_id: z.number().int().positive(),
@@ -1400,6 +1408,8 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       'field 是 description / image_prompt / video_prompt / sound_effect 之一;先 get_shot_prompts 读该字段现值,再 update_shot 改掉那个词,不用逐字猜。' +
       '★code=shot_size_action_mismatch:这几镜标了中景/近景,动作却是奔跑追逐、腾空跃起等全身动作,出帧会被景别闸反复拒、每次扣费。' +
       '二选一:update_shot 把 shot_type 改成全景/中全景;或保留景别,把动作描述改成只呈现上半身(写明「腰部以上跟拍」);改完 rederive_shot_contract。' +
+      '★code=tight_multi_person:这几镜标了特写/大特写,构图契约却要 2 人及以上同框,出图会被判画宽反复拒。三选一:update_shot 放宽到中景/中全景;' +
+      'split_shot 拆成正反打两镜;或保留特写、让次要人物只露局部或出画外并 rederive_shot_contract 把契约人数重推为 1。近景多人、过肩构图不报。' +
       '★要表达用光(逆光/侧光/光线明暗)别写进画面描述或提示词,写进 update_shot 的 lighting 字段——它不在禁区词扫描范围,出视频与出图都读它。' +
       '★禁区词判**否定语义**:写「无背景音乐」「不要配乐」不算违规(那是在遵守约束),不必为此改稿。' +
       '★warnings 里的「动作过载」(action_overload,advisory 不拦):一镜塞了超过时长承载量的独立动作,出视频前用 split_shot 拆开或删动作——成片后靠慢放/叠化补救不了。多人各做一件事或本身连贯的一串可忽略。' + REVIEW_PAGE_HINT + AGENT_QC_HINT,
