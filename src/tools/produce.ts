@@ -1417,6 +1417,9 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '首帧与上镜尾帧对不上,成片就是一次跳切。修法看 action(整集 chain_frames 先 dry_run;单道 chain_shot_from_prev / chain_shot_from)。' +
       '★有相邻镜时响应还带 seam_direction_advisory(提示性,不影响 review_token):相邻镜方向对照(主体跳边/运动反向/景别跳级)的已有结论;' +
       '还没观察过的接缝要先 audit_seam_directions dry_run 报价,客户同意后再执行。' +
+      '★按剧灰度还会报**跨镜连续性**(warning,不拦,免费):cross_shot_side_flip(同场相邻镜人物左右站位互换)/ cross_shot_near_duplicate(景别写得不同、首帧却几乎同一画面)/ ' +
+      'cross_shot_grade_jump(相邻镜色调跳变)带 pairs(每组两镜镜号 from→to);tail_framing_mismatch(尾帧取景与首帧不一致,照现状出视频大概率作废)。' +
+      '单张图看不出这些,出视频前讲给客户、按 action 修最便宜。' +
       FIRST_FRAME_NOT_DELIVERED_HINT + '这些镜首帧有小问题不必重画(重画不改变视频画面),先看组头 / 送得到的镜。' +
       UNCHAINED_SEAM_HINT + KEYFRAME_ADVISORY_HINT + REVIEW_PAGE_HINT + AGENT_QC_HINT,
     { episode_id: z.number().int().positive(), base_review_token: BASE_REVIEW_ARG, ...REVIEW_PAGE_ARGS },
@@ -3648,6 +3651,11 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
         '未开放的剧里写了也可能画不出来——花钱重生前先出一张首帧看效果,别向客户承诺一定生效。' +
         '★写正向的面部状态,别写「不要笑/不要哭」这类否定式(模型会把名词当正向线索)。★改完不会自动重出,要让画面跟上需重生本镜首帧再重生视频。' +
         '★超 120 字直接拒(不悄悄截断);null 或空串 = 清空,回到平台反推。现值用 get_shot_prompts 读'),
+      same_setup_as_shot: z.number().int().positive().nullable().optional().describe('**同机位登记**:本镜与同集镜号 N 是**同一台机位、同一构图**(主机位反复回到 / 首尾呼应 / 同一角度的穿越转场),只是时刻、光线、人物或服装按本镜描述变。' +
+        '登记后:单镜重出本镜首帧时以镜 N 的首帧(或其场景空景图)作构图锚,照搬机位 / 取景 / 建筑与固定景物的位置大小;chain_frames 会把它列为一道首尾呼应 reframe(按一张图计价,dry_run 里看得到);' +
+        'review_frames 会核对本镜首帧与镜 N 首帧构图是否一致(same_setup_advisory),也不再把这两镜报成「景别不同却画面雷同」。' +
+        '★只登记构图 / 机位,不锁人脸与服装:同一人换装的穿越镜,人脸仍靠角色定妆图(同一人不同造型用 derive_character_portrait 从同一张脸派生)。' +
+        '★只在作者明确要求「同一机位 / 构图一致」时登记,改完不会自动重出,要让画面跟上需重生本镜首帧(先报价)。null = 取消登记。现值用 get_shot_prompts 读(same_setup_as_shot)'),
     },
     async ({ storyboard_id, ...fields }) => {
       const payload = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
