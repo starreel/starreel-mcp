@@ -20,7 +20,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { StarReelClient } from '../client.js'
 import { assertSafeToolchainDir, TOOLCHAIN_FILENAMES } from '../path-guard.js'
 import { slimHeavy } from './slim.js'
-import { FREE_ASPECT_NOTE, MODEL_AVAILABILITY_NOTE } from './guide-data.js'
+import { FREE_ASPECT_NOTE, MODEL_AVAILABILITY_NOTE, MODEL_GUIDE } from './guide-data.js'
 
 const TOOLCHAIN_USAGE = [
   '1. 三个脚本放同一目录(assemble.sh 需可执行位)。',
@@ -47,6 +47,35 @@ export const HANDOFF_ASSETS = join(dirname(fileURLToPath(import.meta.url)), '..'
 function jsonResult(data: unknown) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] }
 }
+/**
+ * 视频报价的引擎对比（后端 engine_comparison）按 engine 附上 model_guide 的实测卡片——各引擎优劣只认 MODEL_GUIDE.video_engines
+ * 这一份（单一真相源），后端只给数与能力限制，不写文案。
+ */
+export function withEngineGuide(data: any) {
+  const cmp = data?.engine_comparison
+  if (!cmp || !Array.isArray(cmp.engines)) return data
+  const cards = new Map(MODEL_GUIDE.video_engines.map((m) => [m.id, m]))
+  return {
+    ...data,
+    engine_comparison: {
+      ...cmp,
+      engines: cmp.engines.map((e: any) => {
+        const c = cards.get(e?.engine)
+        return c ? { ...e, guide: { price: c.price, strengths: c.strengths, weaknesses: c.weaknesses, best_for: c.best_for, ...(c.avoid_for ? { avoid_for: c.avoid_for } : {}), measured_at: c.measured_at } } : e
+      }),
+      guide_ref: '各引擎 guide 摘自 get_capabilities_guide(section=model_guide) 的 video_engines(实测快照,数字以报价为准);怎么选看同一节的 video_decision',
+    },
+  }
+}
+const COMPARE_ENGINES_ARG = {
+  compare_engines: z.boolean().optional().describe('默认 true:回执附 engine_comparison(各可用引擎按同口径重报的点数、不适用的原因、实测优劣)。只要本报价、不要对比时传 false(少几次内部报价调用)'),
+}
+const ENGINE_COMPARE_HINT = (adopt: string) =>
+  '\n★**engine_comparison = 可用视频引擎对比**(默认附带):engines[] 每个引擎给 estimated_points(与指定该引擎重新报价得到的数同一口径)、delta_points(相对本报价)、' +
+  'available=false 时给 unavailable_reason(本剧分辨率不支持 / 题材不可用 / 内测未开放 / 时长超单段上限),guide = model_guide 里该引擎的实测优劣。' +
+  '★它**不改本次报价**:quote_id 与 estimated_points 仍按客户当前的引擎,平台不会替客户换引擎。' +
+  '把当前价、最省的选项、差价和 guide 里的主要劣势一起讲给客户;客户选定后' + adopt + ',再拿新的 quote_id 生成。视频按秒计价,没有 typical / 上界之分。'
+
 /** 任务类工具：默认回精简版（slim.ts），verbose=true 原样。verbose 只在 MCP 侧生效，不传给后端。 */
 function jobResult(data: unknown, verbose?: boolean) {
   return jsonResult(verbose ? data : slimHeavy(data))
@@ -344,6 +373,7 @@ export const WORKFLOW_HINT =
   '仍走报价确认流程(告知客户预估点数、确认再扣)——不静默扣费、也别跳过。' +
   '★★【色彩脚本】generate_color_script 统一全片调色,分镜后、出帧前做;文本步无 quote_*,按用量后付。' +
   '进度自检看 get_pipeline_status 的 generate_color_script,review_storyboards 会报色彩脚本缺口。' +
+  '重新生成默认替换同作用域上一次 AI 生成的套;所有 active 的行都会参与注入,一集挂了多套先 get_color_scripts 看清,再 set_active_color_scripts 只留一套(或 delete_color_scripts)。' +
   '★动作模板为可选实验:generate_motion_templates(动作模板提取)仅客户明确要求时在分镜后调用,文本步按用量后付。' +
   '首尾帧默认不注入动作模板;缺模板无需补做,不阻碍出图、出视频或成片。视频模板可能被裁剪,不承诺送达或增益。' +
   '★场景 Bible(每场景详细设定)顺序在**场景图片出图之后**——据出好的场景图完善(MCP 暂无此工具、在官网做);' +
@@ -1741,14 +1771,22 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '且镜头时长不超过该引擎单镜上限(seedance-2.5/wan3.0 30s,hailuo-3 15s),否则 400(超长会被厂商截断,要么换引擎要么 split_shot)。' +
       '指定引擎的镜必须这次会出视频:已出视频的镜整集生成不会重出,给它指定引擎 ⇒ 400;' +
       '拆成逐镜的场景组只计没出视频的组员。' +
-      '只想重出个别已出过视频的镜,用 quote_regenerate_shot_video 的 model 更省。' + UNCHAINED_SEAM_HINT,
+      '只想重出个别已出过视频的镜,用 quote_regenerate_shot_video 的 model 更省。' +
+      ENGINE_COMPARE_HINT('把该引擎条目里的 shot_engines(或 recommendation.shot_engines)原样传回 quote_videos 重新报价') +
+      '整集的 engines[] 是「能换的镜全换成该引擎」:inapplicable_shots = 这个引擎接不了的镜(带原因,通常是时长超单镜上限),它们留在原引擎计价;' +
+      'ungrouped_groups = 换引擎会拆开的场景组数。' +
+      '**recommendation = 推荐的省钱组合**(没有更省的就是 null):场景组整组留在原引擎(保留组内连贯与关键帧,即「需要连续动作的组仍用原引擎」),' +
+      '镜头设置 / 动作镜 / 客户本次已指定引擎的镜不动,其余单镜逐镜换成更便宜且适用的引擎(写实真人剧不推 WAN,内测引擎不推);' +
+      '给 estimated_points、saving_points、by_engine 与可直接传回的 shot_engines;dialogue_shots_to_hailuo3 = 换到 hailuo-3 的有台词镜数' +
+      '(它台词念不全更多,出完先 scan_dialogue_coverage)。客户没同意就照原报价走,别擅自换。' + UNCHAINED_SEAM_HINT,
     {
       episode_id: z.number().int().positive(),
       shot_engines: z.record(z.string().regex(/^\d+$/), z.enum(VIDEO_ENGINES)).optional().describe(
         '可选:按镜指定引擎 {分镜id: 引擎}(分镜 id 见 get_storyboards)。缺省=全部跟随剧 video_engine'),
+      ...COMPARE_ENGINES_ARG,
     },
-    async ({ episode_id, shot_engines }) =>
-      jsonResult(await client.producePost(`/episodes/${episode_id}/videos/quote`, shot_engines ? { shot_engines } : {})),
+    async ({ episode_id, shot_engines, compare_engines }) =>
+      jsonResult(withEngineGuide(await client.producePost(`/episodes/${episode_id}/videos/quote`, { ...(shot_engines ? { shot_engines } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'generate_videos',
@@ -2559,13 +2597,20 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
     '生成剧目色彩脚本(统一全片配色情绪)。★产线主干步:分镜后、出帧(generate_frames)前做。' +
     '出图/出视频时按它给每镜注入调色指令;跳过不报错、不拦你,代价是静默不注入、各镜色调各自发挥。' +
     '需该剧/集已有剧本文本。后台异步,完成后 get_color_scripts 可读、get_pipeline_status 的 generate_color_script 变 done。' +
+    '★重新生成默认替换:同一作用域(同剧 + 同 episode_id;不传 episode_id = 全剧通用)上一次 AI 生成、且没被 update_color_script 改过的那套自动退役,不再注入出图;' +
+    '手工建的、预设导入的、别的集的不动。旧版平台生成的配色(get_color_scripts 里 source 为空)认不出是 AI 生成的,不会自动退役——' +
+    '客户要清掉就 set_active_color_scripts 指定保留哪几条,或 delete_color_scripts 删。要保留旧套再追加一套才传 replace:false。' +
     '文本步、无 quote_*,按用量后付不欠费——告知客户即可。',
     {
       drama_id: z.number().int().positive(),
-      episode_id: z.number().int().positive().optional().describe('可选:按某一集生成'),
+      episode_id: z.number().int().positive().optional().describe('可选:按某一集生成(生成的配色只绑该集)'),
+      replace: z.boolean().optional().describe('默认 true:退役同作用域上一次 AI 生成的套;false = 保留旧套、追加新的(两套会一起参与注入)'),
     },
-    async ({ drama_id, episode_id }) =>
-      jsonResult(await client.producePost(`/dramas/${drama_id}/color-script`, episode_id ? { episode_id } : {})),
+    async ({ drama_id, episode_id, replace }) =>
+      jsonResult(await client.producePost(`/dramas/${drama_id}/color-script`, {
+        ...(episode_id ? { episode_id } : {}),
+        ...(typeof replace === 'boolean' ? { replace } : {}),
+      })),
   )
   server.tool(
     'generate_motion_templates',
@@ -3186,14 +3231,16 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '★所选引擎必须支持本剧分辨率(seedance-2.5 只有 480p/720p;hailuo-3 只有 720p/1080p;wan3.0/wan3.0-prime 480p~1080p),不支持则 400 并列出可选引擎——不会悄悄换成别的引擎出片;' +
       '本镜时长也不能超过该引擎单镜上限(seedance-2.5/wan3.0 30s,hailuo-3 15s),超了 400(厂商会截断)。' +
       '适用:某镜在本剧引擎上反复失败/被厂商审核拒/镜内自剪,单独换一个引擎试。' +
-      '★同剧混用引擎有画风/身份漂移风险,换完先看这一镜再决定要不要推广;写实真人镜别换 wan3.0/wan3.0-prime(真人脸 720p+ 常被厂商拒)。',
+      '★同剧混用引擎有画风/身份漂移风险,换完先看这一镜再决定要不要推广;写实真人镜别换 wan3.0/wan3.0-prime(真人脸 720p+ 常被厂商拒)。' +
+      ENGINE_COMPARE_HINT('带上该引擎作为 model 重新 quote_regenerate_shot_video') + 'cheapest = 能报出价的引擎里最省的那个。',
     {
       storyboard_id: z.number().int().positive(),
       model: z.enum(VIDEO_ENGINES).optional().describe(
         '本镜本次重生的视频引擎(缺省=跟随剧 video_engine)。seedance-2.5 / hailuo-3 / wan3.0 / wan3.0-prime,能力与单价见 update_project_settings 的 video_engine'),
+      ...COMPARE_ENGINES_ARG,
     },
-    async ({ storyboard_id, model }) =>
-      jsonResult(await client.producePost(`/storyboards/${storyboard_id}/regen/quote`, model ? { model } : {})),
+    async ({ storyboard_id, model, compare_engines }) =>
+      jsonResult(withEngineGuide(await client.producePost(`/storyboards/${storyboard_id}/regen/quote`, { ...(model ? { model } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'regenerate_shot_video',
@@ -4210,8 +4257,9 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   )
   server.tool(
     'translate_subtitles',
-    '把某集字幕翻译成第二语言并开启双语。后台异步,按用量后付不欠费。',
-    { episode_id: z.number().int().positive(), lang: z.string().describe('目标语言(如 en/ja/ko)') },
+    '把某集字幕翻译成第二语言并开启双语。后台异步,按用量后付不欠费。' +
+      '烧录字体按语种自动选(含哈萨克专用字母);只要译文不要原文,用 update_project_settings 开 subtitle_translation_only。',
+    { episode_id: z.number().int().positive(), lang: z.string().describe('目标语言:zh/en/ja/ko/es/fr/de/pt/ru/kk(哈萨克语)/ar/th/vi/id/zh-Hant') },
     async ({ episode_id, lang }) =>
       jsonResult(await client.producePost(`/episodes/${episode_id}/subtitles/translate`, { lang })),
   )
@@ -4939,9 +4987,68 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   )
   server.tool(
     'get_color_scripts',
-    '读该剧已生成的色彩脚本(全片配色情绪)。generate_color_script 生成、此工具读取。免费。',
-    { drama_id: z.number().int().positive() },
-    async ({ drama_id }) => jsonResult(await client.produceGet(`/dramas/${drama_id}/color-scripts`)),
+    '读该剧已生成的色彩脚本(全片配色情绪)。generate_color_script 生成、此工具读取。免费。' +
+    '每条带 episode_id(空 = 全剧通用)、source(ai_generate = AI 生成;world_ensemble = 世界观概念图提取;空 = 手工 / 预设 / 旧版生成)、active。' +
+    '★列出的每一条只要 active=true 就会参与出图 / 出视频的调色注入(按镜头氛围择优),不是只用最新一套——' +
+    '同一集挂了好几套就会互相竞争、色调来回跳。清理用 set_active_color_scripts(只保留指定的)或 delete_color_scripts;' +
+    'include_retired=true 连已退役 / 已删除的历史行一起列出(active=false),可用 set_active_color_scripts 恢复。',
+    {
+      drama_id: z.number().int().positive(),
+      include_retired: z.boolean().optional().describe('true = 同时列出已退役 / 已删除的历史行'),
+    },
+    async ({ drama_id, include_retired }) =>
+      jsonResult(await client.produceGet(`/dramas/${drama_id}/color-scripts${include_retired ? '?include_retired=1' : ''}`)),
+  )
+  server.tool(
+    'set_active_color_scripts',
+    '指定色彩脚本的生效版本:color_script_ids 里的保持 / 恢复生效,作用域内其余的全部退役(软删除,不再注入出图 / 出视频,可再用本工具恢复)。免费。' +
+    '作用域:传 episode_id → 只动绑定该集的行,全剧通用行(episode_id 为空)不动、照样对该集生效;不传 → 整部剧所有行(含全剧通用、各集、世界观提取的)。' +
+    '典型用法:get_color_scripts 看清某集挂了几套 → 跟客户确认保留哪几条 → 本工具传那几条的 id + episode_id。' +
+    'id 里有不属于该剧的 → 整批拒绝、一行不动。退役影响之后的出图 / 出视频,已经出好的画面不变(要统一调色得重出那些镜)。',
+    {
+      drama_id: z.number().int().positive(),
+      color_script_ids: z.array(z.number().int().positive()).min(1).describe('要生效的色彩脚本 id(来自 get_color_scripts;可含已退役的 = 恢复)'),
+      episode_id: z.number().int().positive().optional().describe('可选:只在该集范围内退役其余行'),
+    },
+    async ({ drama_id, color_script_ids, episode_id }) =>
+      jsonResult(await client.producePost(`/dramas/${drama_id}/color-scripts/keep`, {
+        ids: color_script_ids, ...(episode_id ? { episode_id } : {}),
+      })),
+  )
+  server.tool(
+    'delete_color_scripts',
+    '删除色彩脚本(软删除:不再注入出图 / 出视频;get_color_scripts include_retired=true 仍可看到,可用 set_active_color_scripts 恢复)。免费。' +
+    '要「只留某一套」用 set_active_color_scripts 更省事;本工具用于点名删几条。id 里有不属于该剧的 → 整批拒绝、一行不动。' +
+    '删除影响之后的出图 / 出视频,已出好的画面不变。',
+    {
+      drama_id: z.number().int().positive(),
+      color_script_ids: z.array(z.number().int().positive()).min(1).describe('要删除的色彩脚本 id(来自 get_color_scripts)'),
+    },
+    async ({ drama_id, color_script_ids }) =>
+      jsonResult(await client.producePost(`/dramas/${drama_id}/color-scripts/delete`, { ids: color_script_ids })),
+  )
+  server.tool(
+    'update_color_script',
+    '修改一条色彩脚本(只改传了的字段)。免费。改过的 AI 生成行视为客户资产,之后 generate_color_script 重新生成时不会被自动退役。' +
+    'sb_from / sb_to 把这条钉到本集某段镜号(仅对绑定了集的行生效,优先级高于按氛围匹配);传 null 解除。',
+    {
+      drama_id: z.number().int().positive(),
+      color_script_id: z.number().int().positive(),
+      name: z.string().min(1).max(200).optional(),
+      mood: z.string().max(200).optional(),
+      tags: z.string().max(500).optional().describe('空格 / 逗号分隔,用于匹配镜头的氛围 / 光线 / 地点描述'),
+      prompt_hint: z.string().max(1000).optional().describe('注入出图 prompt 的调色指令'),
+      color1: z.string().max(20).optional(),
+      color2: z.string().max(20).optional(),
+      color3: z.string().max(20).optional(),
+      sb_from: z.number().int().positive().nullable().optional(),
+      sb_to: z.number().int().positive().nullable().optional(),
+    },
+    async ({ drama_id, color_script_id, ...fields }) => {
+      const body: Record<string, unknown> = {}
+      for (const [k, v] of Object.entries(fields)) if (v !== undefined) body[k] = v
+      return jsonResult(await client.producePut(`/dramas/${drama_id}/color-scripts/${color_script_id}`, body))
+    },
   )
   server.tool(
     'get_motion_templates',
@@ -5173,14 +5280,16 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '\n★可选 video_engine:只为这一次整组重出换引擎(不改剧级 video_engine);报价按它计、quote_id 钉死,regenerate_scene_group 派发的就是它。' +
       '整组仍一次成片,所以整组总时长必须在该引擎单段上限内(hailuo-3 15s;seedance-2.5/wan3.0 30s)且支持本剧分辨率,否则 400——' +
       '那种情况改用 update_shot 给个别镜设 video_engine(设了的镜会单独出)。' +
-      '报价按逐镜计(整组失败会逐镜兜底,逐镜是上界),正常路径实扣通常更低。',
+      '报价按逐镜计(整组失败会逐镜兜底,逐镜是上界),正常路径实扣通常更低。' +
+      ENGINE_COMPARE_HINT('带上该引擎作为 video_engine 重新 quote_regenerate_scene_group') + '整组总时长超该引擎单段上限、或引擎不支持整组生成的,标 available=false;cheapest = 能报出价的引擎里最省的那个。',
     {
       episode_id: z.number().int().positive(),
       shot_numbers: z.array(z.number().int().positive()).min(1).describe('这一组的镜号(storyboard_number,见 get_scene_group_plan)'),
       video_engine: z.enum(VIDEO_ENGINES).optional().describe('本次整组重出的引擎(缺省=跟随剧 video_engine)'),
+      ...COMPARE_ENGINES_ARG,
     },
-    async ({ episode_id, shot_numbers, video_engine }) =>
-      jsonResult(await client.producePost(`/episodes/${episode_id}/scene-groups/regenerate/quote`, { shot_numbers, ...(video_engine ? { video_engine } : {}) })),
+    async ({ episode_id, shot_numbers, video_engine, compare_engines }) =>
+      jsonResult(withEngineGuide(await client.producePost(`/episodes/${episode_id}/scene-groups/regenerate/quote`, { shot_numbers, ...(video_engine ? { video_engine } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'regenerate_scene_group',
@@ -5367,7 +5476,9 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   server.tool(
     'speak_with_voice',
     '让某个音色说一段任意文本,返回可下载的音频 URL。**不需要角色、不需要剧目**——' +
-      '克隆完先用它验收音色像不像,或直接把音频拿去别处用。按文本长度计费(tts 档)。',
+      '克隆完先用它验收音色像不像,或直接把音频拿去别处用。按文本长度计费(tts 档)。' +
+      '\n★外语:俄语等西里尔/希腊/阿拉伯文字会自动改用多语种引擎(CosyVoice3)合成;' +
+      '但用中文样本的音色说外语是跨语种克隆,口音偏生硬——要自然的外语配音,先用 design_voice 以目标语言的试听句设计一个音色再用。',
     {
       voice_id: z.string().describe('来自 clone_voice / list_voices 的 voice_id(形如 lib:12)'),
       text: z.string().min(1).max(500).describe('要让这个音色说的话(上限 500 字)'),
@@ -5403,7 +5514,8 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '\n★别拿真人/名人的名字当描述去模仿特定人的声音(与声音克隆同一条授权红线)。',
     {
       description: z.string().min(1).max(200).describe('一句话描述想要的声音'),
-      text: z.string().optional().describe('试听句(14~28 字,可不填,不填用通用问候语);太短不够克隆,太长存入时会被截断'),
+      text: z.string().optional().describe('试听句(中日韩 14~28 字;俄语/英语等按词计 8~20 词;可不填,不填用中文通用问候语)。' +
+        '要做外语配音就用目标语言写试听句——定样音与配音同语种,克隆才自然。太短不够克隆,太长存入时会被截断'),
       n: z.number().int().min(1).max(3).optional().describe('候选条数,默认 3'),
     },
     async ({ description, text, n }) => jsonResult(await client.producePost('/voice-designs', {

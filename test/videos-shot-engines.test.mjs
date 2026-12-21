@@ -15,13 +15,13 @@ test('quote_videos 收 shot_engines 并原样转发；键必须是分镜 id、�
  assert.equal(t.schema.shot_engines.safeParse({'12':'qa-other'}).success,false)
  assert.equal(t.schema.shot_engines.safeParse({'abc':'hailuo-3'}).success,false)
  await t.handler({episode_id:3,shot_engines:{'12':'wan3.0'}})
- assert.deepEqual(calls[0],{path:'/episodes/3/videos/quote',body:{shot_engines:{'12':'wan3.0'}}})
+ assert.deepEqual(calls[0],{path:'/episodes/3/videos/quote',body:{shot_engines:{'12':'wan3.0'},compare_engines:true}})
 })
 test('不传 ⇒ 不带该键（旧行为）；传了就原样带（空对象后端按未指定处理）',async()=>{
  const {m,calls}=tools()
  await m.get('quote_videos').handler({episode_id:3})
  await m.get('quote_videos').handler({episode_id:3,shot_engines:{}})
- assert.deepEqual(calls.map(c=>c.body),[{},{shot_engines:{}}])
+ assert.deepEqual(calls.map(c=>c.body),[{compare_engines:true},{shot_engines:{},compare_engines:true}])  // 引擎对比默认开
 })
 test('openapi 请求体发布了 shot_engines（键为分镜 id、值为引擎枚举）',async()=>{
  const {readFileSync}=await import('node:fs')

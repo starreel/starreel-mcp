@@ -15,8 +15,8 @@ test('quote_regenerate_scene_group 收 shot_numbers + 可选 video_engine 并转
  await t.handler({episode_id:3,shot_numbers:[1,2],video_engine:'wan3.0'})
  await t.handler({episode_id:3,shot_numbers:[1,2]})
  assert.deepEqual(calls.map(c=>[c.path,c.body]),[
-  ['/episodes/3/scene-groups/regenerate/quote',{shot_numbers:[1,2],video_engine:'wan3.0'}],
-  ['/episodes/3/scene-groups/regenerate/quote',{shot_numbers:[1,2]}]])
+  ['/episodes/3/scene-groups/regenerate/quote',{shot_numbers:[1,2],video_engine:'wan3.0',compare_engines:true}],
+  ['/episodes/3/scene-groups/regenerate/quote',{shot_numbers:[1,2],compare_engines:true}]])
 })
 test('regenerate_scene_group 只收 quote_id（分组与引擎由报价钉死）',async()=>{
  const {m,calls}=tools(); const t=m.get('regenerate_scene_group')

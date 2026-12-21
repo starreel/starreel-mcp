@@ -744,6 +744,7 @@ export const MODEL_GUIDE = {
     '⑥ 分辨率:草稿迭代用低档(WAN 剧 480p,其余 720p);交付 seedance-2.5 维持 720p、hailuo-3 用 1080p(=2K)、WAN 用 1080p。',
     '⑦ 单镜保持 3~5 秒:镜头越长模型自由发挥越多,所有引擎通用,WAN 上最明显。生成后可用 `scan_intra_shot_cuts` 查镜内跳切。',
     '⑧ 只想改一镜的色调/局部 → `edit_video_shot` 可以单独选 model=hailuo-3(保真、便宜),不用改剧引擎;但它不支持 start_sec/end_sec 区间。',
+    '⑨ 想知道换引擎能省多少 → 看 `quote_videos` 回执的 engine_comparison(各可用引擎同口径重报的点数、不适用的镜与原因、每个引擎的实测卡片)与 recommendation(场景组整组留原引擎、其余单镜换更便宜且适用的引擎,可直接把 shot_engines 传回重新报价);`quote_regenerate_shot_video` / `quote_regenerate_scene_group` 同样附带。只是对比,不替客户换引擎。',
   ],
   combos: [
     { scenario: '写实真人短剧(标准配置)', image_model: 'gpt-image-2.5-flare', video_engine: 'seedance-2.5', resolution: '720p', why: '出图一次过率最高 + 视频人脸与指令遵循最强,返工最少(' + MODEL_AVAILABILITY_NOTE + ';不可用就按下一行选 hailuo-3)' },
