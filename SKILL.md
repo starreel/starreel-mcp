@@ -1348,6 +1348,23 @@ If the vendor *spoke on its own* in a shot with no lines at all, use
 `replace_shot_dialogue` with `mute_only: true` (free; on clip-audio projects it
 silences any narration in that shot too).
 
+**Adding voice-over that the clip never had — documentary / promo commentary,
+narration over scenery or empty shots — use `set_shot_voiceover`, not
+`revoice_narration` and not `dialogue`.** `revoice_narration` can only replace
+speech already present in the clip (a silent clip yields zero words and fails),
+and writing a narration line into `dialogue` on a clip-audio shot marks the video
+as needing regeneration. `set_shot_voiceover` attaches a TTS narration segment to
+any shot at a time offset (`start_ms`), is free to write, never touches the video,
+and is synthesised, mixed (ducked under by the music, pre-mixed into native-audio
+clips without lowering other shots) and subtitled at the next `compose_episode`.
+One segment per shot, up to 200 characters; split long commentary across
+neighbouring shots and check `fits_in_shot` in the reply. Without `voice_id` it
+uses the project's narrator voice (`get_narrator_voice` / `set_narrator_voice`).
+`voice_id` accepts vendor preset voice ids only: to narrate with a library or
+cloned voice (`lib:N`), make it the narrator with `set_narrator_voice` first and
+omit `voice_id` — passing `lib:N` is rejected.
+Read the current value with `get_shot_voiceover`; pass `text: null` to remove it.
+
 Four distinct causes; they need **opposite** fixes, so identify the family first.
 
 1. **The line moved after the video was made.** If you edited `dialogue` on a

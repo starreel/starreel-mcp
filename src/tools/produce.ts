@@ -323,6 +323,8 @@ export const WORKFLOW_HINT =
   '画外音角色(char_type=voiceover 的旁白/电话音)本就不出图、也没有分镜绑定,**别删**,配音还靠它)→' +
   '★generate_color_script(色彩脚本·统一调色)→assign_voices(分配音色;角色库里没合适的→design_voice 按描述造一个,定样后 set_character_voice;旁白先 get_narrator_voice 看来源,不是客户配的就问要不要 design_voice→set_narrator_voice 给本剧一个专属旁白声)→' +
   '★quote_scene_images+generate_scene_images(空景基板·出帧前必做)→frames(默认只出首帧)→★tail_frame_plan(免费·哪几镜要独立尾帧)→frames(frame_type=last_frame)→★chain_frames(接缝·先 dry_run:true)→★review_frames→videos→generate_tts→compose;' +
+  '★【画外音讲解·宣传片/纪录片】片子出好后要加解说:逐镜 set_shot_voiceover(免费写入、不影响视频、任何镜都能挂、compose 时合成并出字幕);' +
+  '别往 dialogue 里写旁白行(原声镜会被判视频待重生),revoice_narration 只用于替换片子里**已有**的旁白人声。' +
   '★★【接缝别跳·尾帧补完、review_frames 之前】首尾帧齐了之后调 chain_frames(dry_run:true,免费)看平台的接缝计划与 estimated_points' +
   '(copy 免费、reframe 每道一张图),讲给客户、确认后不带 dry_run 执行;已接好的缝不进计划,重复调不重复扣费。' +
   '★执行后 reframe 是**异步出图**:用 get_jobs 看计划里那些镜的 first_frame 出图行,等 pending/processing 全部结束(failed 的看 error_msg,单道用 chain_shot_from 重接)再 review_frames——' +
@@ -3716,10 +3718,51 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '纯旁白单说话人整段一起换、只调一次速,不再逐句贴旧声音的时长(那样同一句会一快一慢)。返回的 segments[].atempo 就是实际变速。' +
       '★写回后成片会直接用它(不需要额外开关),compose_episode 重拼即可(会按换轨后的音频重新对齐字幕);别用 rerender_episode——换轨后它可能沿用旧时间轴仍播旧音频,即使换上了字幕也只能按字数估算、与新声音错位;复核不通过不写回,旁白合成费不退。' +
       '★换完后 get_storyboards 的 **effective_video_url** 是成片实际用的这版;video_url 仍是原片(旧声音),预览/自查别拿 video_url 听。' +
-      '★换完不满意随时 restore_original_audio 还原回厂商原声(免费)。',
+      '★换完不满意随时 restore_original_audio 还原回厂商原声(免费)。' +
+      '★**原片里本来没有旁白(空镜、风景镜、纪录片讲解)要加画外音,别用本工具**(它只能替换片子里已有的人声,无人声镜会零词失败),' +
+      '也别往 dialogue 里写旁白行(原声镜会被判视频待重生):用 set_shot_voiceover。',
     { storyboard_id: z.number().int().positive() },
     async ({ storyboard_id }) =>
       jsonResult(await client.producePost(`/storyboards/${storyboard_id}/dialogue-replace`, { mode: 'narration' })),
+  )
+  server.tool(
+    'set_shot_voiceover',
+    '给某一镜挂**画外音旁白**(宣传片 / 纪录片讲解、片头片尾解说、空镜上的说明)：按镜内时间点合成一段 TTS 旁白,终拼时混入并烧字幕。' +
+      '写入免费;**不影响视频、不用重出视频**(旁白不进视频提示词,加 / 改 / 删都不会把视频标成待重生),任何镜都能挂,包括原片完全没人声的镜。' +
+      '\n★什么时候用它、什么时候用别的:' +
+      '\n  · 原片里没有旁白、要新加讲解 → **本工具**;' +
+      '\n  · 原片里已经有人在念旁白、只想换声音 / 改词 → revoice_narration;' +
+      '\n  · 画面里的人物要开口说话(要对口型)→ update_shot 改 dialogue 后重出视频;' +
+      '\n  · 只要屏幕上出字、不要声音 → set_shot_name_card(position=subtitle)/ set_shot_verse_cards。' +
+      '\n★一镜一段:text 不超过 200 字;start_ms = 从本镜开头算几毫秒后开口(默认 0)。长讲解按画面拆到相邻几镜各挂一段,' +
+      '回执的 fits_in_shot=false 表示按正常语速从 start_ms 起念不完、尾巴会被截掉——拆到下一镜、调快 speed(0.5~2)或提前 start_ms。' +
+      '\n★声音:不传 voice_id 用本剧旁白音色(get_narrator_voice 看是哪个,set_narrator_voice 换;没合适的先 design_voice 造一个),' +
+      '要用音色库 / 克隆音色(lib:N)就先 set_narrator_voice 设成旁白音色——voice_id 只收厂商预置音色 id,传 lib:N 会被拒。想先听效果用 speak_with_voice 试听同一段文字。' +
+      '\n★混音:原声镜 / 原声剧的旁白预混进本镜片子(现场声压到约 35% 垫在下面,别的镜不受影响),配乐在旁白处自动避让;回执 mix_route 告诉你走哪条。' +
+      '同一镜既有出镜台词又挂旁白会两人声叠在一起——旁白挂到相邻没人说话的镜上。' +
+      '\n★计费:写入免费;下次 compose_episode 时按字合成(回执 tts_estimated_points 是这段的预估点数),同一段文字 + 音色再拼不重复扣。' +
+      '\n★生效:必须重新 compose_episode(rerender_episode 沿用旧时间轴,带不上)。text 传 null 或空串 = 清除本镜旁白。',
+    {
+      storyboard_id: z.number().int().positive(),
+      text: z.string().max(200).nullable().describe('旁白文字(≤200 字);null / 空串 = 清除本镜旁白'),
+      start_ms: z.number().int().min(0).optional().describe('从本镜开头算,几毫秒后开口(默认 0;不能超过镜长)'),
+      voice_id: z.string().max(80).optional().describe('只给这一镜用的厂商预置音色 id(不收 lib:N,库音色先 set_narrator_voice);不传 = 本剧旁白音色'),
+      speed: z.number().min(0.5).max(2).optional().describe('语速倍率,1 = 正常;旁白常用 0.9~1'),
+      emotion: z.string().max(24).optional().describe('情绪档位(可选,如 neutral / sad / happy)'),
+      fade_in_ms: z.number().int().min(0).max(5000).optional().describe('淡入毫秒(可选)'),
+      fade_out_ms: z.number().int().min(0).max(5000).optional().describe('淡出毫秒(可选)'),
+    },
+    async ({ storyboard_id, ...body }) =>
+      jsonResult(await client.producePut(`/storyboards/${storyboard_id}/voiceover`, body)),
+  )
+  server.tool(
+    'get_shot_voiceover',
+    '读某一镜挂的画外音旁白(免费):文字、起播点、实际用的音色(voice_source=narrator 即本剧旁白音色)、' +
+      '预计念多久与是否装得下本镜(fits_in_shot)、混音去向(mix_route)、预估合成点数。没挂旁白时 voiceover=null。' +
+      '改之前先读一遍——set_shot_voiceover 是整段覆盖。',
+    { storyboard_id: z.number().int().positive() },
+    async ({ storyboard_id }) =>
+      jsonResult(await client.produceGet(`/storyboards/${storyboard_id}/voiceover`)),
   )
   server.tool(
     'restore_original_audio',
