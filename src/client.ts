@@ -222,9 +222,9 @@ export class StarReelClient {
 
   /**
    * 本地文件 → 我方 COS:presign(门面 /upload-url)→ 直传字节到预签名 URL → 返回 public_url。
-   * 字节不经我们的业务服务器,只走 COS。kind: image(默认)/video(参考视频)/audio/footage(实拍素材整段视频,额度更大)。
+   * 字节不经我们的业务服务器,只走 COS。kind: image(默认)/video(参考视频)/audio(参考音频,15MB)/music(整曲配乐,200MB)/footage(实拍素材整段视频,额度更大)。
    */
-  async uploadLocalFile(filePath: string, kind: 'image' | 'video' | 'audio' | 'footage' | 'lut' = 'image'): Promise<string> {
+  async uploadLocalFile(filePath: string, kind: 'image' | 'video' | 'audio' | 'music' | 'footage' | 'lut' = 'image'): Promise<string> {
     // v0.1.37 — P0③:媒体扩展名白名单 + 隐藏/系统目录拒绝(realpath 后判,防符号链接绕过)。
     const safePath = assertSafeLocalMediaPath(filePath, kind)
     filePath = safePath

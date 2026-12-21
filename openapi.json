@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "StarReel Production API",
-    "version": "0.1.363",
-    "description": "Turn a script into a finished, downloadable short-drama episode over REST.\n\nPipeline: script → AI rewrite → cast/scenes/props extraction → storyboards → portraits & sheets + scene plates → keyframes → video shots → TTS → final cut (.mp4).\n\n**Billing is prepaid and agent-safe**: big-ticket stages are quote-then-generate (`quote_*` returns a `quote_id`). For video, quote == actual charge. For images the quote is a *range* — models billed per reference image are priced before those are assembled, so `estimated_points` is the upper bound (size the balance by it and a run never dies half-way) and `typical_points` is the usual cost; fixed-price models return the two equal. Insufficient balance returns 402 — nothing half-runs and the account never goes negative.\n\nAuth: exchange your API key at `POST /v1/agent/token` for a 15-minute bearer token.\n\nGenerated from the @starreel/mcp v0.1.363 tool surface (operationIds match MCP tool names 1:1)."
+    "version": "0.1.379",
+    "description": "Turn a script into a finished, downloadable short-drama episode over REST.\n\nPipeline: script → AI rewrite → cast/scenes/props extraction → storyboards → portraits & sheets + scene plates → keyframes → video shots → TTS → final cut (.mp4).\n\n**Billing is prepaid and agent-safe**: big-ticket stages are quote-then-generate (`quote_*` returns a `quote_id`). For video, quote == actual charge. For images the quote is a *range* — models billed per reference image are priced before those are assembled, so `estimated_points` is the upper bound (size the balance by it and a run never dies half-way) and `typical_points` is the usual cost; fixed-price models return the two equal. Insufficient balance returns 402 — nothing half-runs and the account never goes negative.\n\nAuth: exchange your API key at `POST /v1/agent/token` for a 15-minute bearer token.\n\nGenerated from the @starreel/mcp v0.1.379 tool surface (operationIds match MCP tool names 1:1)."
   },
   "servers": [
     {
@@ -9013,7 +9013,7 @@
       "get": {
         "operationId": "get_final_cut",
         "summary": "查某一集成片状态与下载链接",
-        "description": "查某一集成片状态与下载链接。status=completed 时返回 download_url(我方 COS 直链,可直接下载)。免费。★duration_sec = 成片文件实测时长(秒,保留两位小数,不取整)。duration_check = 分镜合计 declared_total_s / 实测 actual_duration_s / 差值 delta_s 与来源 causes(transition_overlap=转场重叠,other=片长与声明不符);差值超过 5% 带 warning 与 suggestion,原样讲给客户——按分镜时长做配乐 / 口播的客户最容易踩。★resolution = 成片分辨率 / 镜头源分辨率,upscaled=true 表示成片是放大出来的,要讲给客户。★bgm_stale=true 表示配乐在成片之后生成/改动、尚未进成片:重新 compose_episode(免费)即可,别用 re-render。★若设过当前交付版(register_external_delivery 登记的外部版,或 set_current_delivery 指定的平台版),另返回 delivery——那才是客户实际收到的一版;download_url 仍是平台最新一次拼的成片。要看每一版成片用了什么、哈希是多少,用 list_deliveries。★返回 hit_stop_shots = 剪辑层给哪些镜加了「命中定格」(画面在打击点停一下)、落在本镜/成片第几毫秒:客户说某镜中途「顿一下」「卡顿」先看这里,落点不对用 set_shot_post(hit_stop_at_ms) 校正或 hit_stop=false 关掉,再 compose_episode(都免费),别去重出视频。",
+        "description": "查某一集成片状态与下载链接。status=completed 时返回 download_url(我方 COS 直链,可直接下载)。免费。★duration_sec = 成片文件实测时长(秒,保留两位小数,不取整)。duration_check = 分镜合计 declared_total_s / 实测 actual_duration_s / 差值 delta_s 与来源 causes(transition_overlap=转场重叠,other=片长与声明不符);差值超过 5% 带 warning 与 suggestion,原样讲给客户——按分镜时长做配乐 / 口播的客户最容易踩。★resolution = 成片分辨率 / 镜头源分辨率,upscaled=true 表示成片是放大出来的,要讲给客户。★bgm_stale=true 表示配乐在成片之后生成/改动、尚未进成片:重新 compose_episode(免费)即可,别用 re-render。★status=failed 时返回 failure:stage(prepare 准备时间线 / probe 探测镜头素材 / render 渲染 / upload 上传 / execution 执行环境)+ stage_label、code(原因码,如 source_unreachable 读素材超时、source_missing 素材已不存在、render_graph_error 平台渲染流程出错、render_aborted 渲染被中止、interrupted 执行机重启)、reason(中文摘要,原样讲给客户)、retryable(true=直接再 compose_episode 即可,免费;false=重试大概率同样失败,按 action 处理,别反复重拼)、action、detail(脱敏的报错摘录,反馈平台时附上)、shots(报错指向的镜,有才给)。status=queued 且带 previous_attempt = 上一次尝试失败、已自动重新排队,等着就行,别重复 compose_episode。★若设过当前交付版(register_external_delivery 登记的外部版,或 set_current_delivery 指定的平台版),另返回 delivery——那才是客户实际收到的一版;download_url 仍是平台最新一次拼的成片。要看每一版成片用了什么、哈希是多少,用 list_deliveries。★返回 hit_stop_shots = 剪辑层给哪些镜加了「命中定格」(画面在打击点停一下)、落在本镜/成片第几毫秒:客户说某镜中途「顿一下」「卡顿」先看这里,落点不对用 set_shot_post(hit_stop_at_ms) 校正或 hit_stop=false 关掉,再 compose_episode(都免费),别去重出视频。",
         "tags": [
           "episodes"
         ],
@@ -9576,7 +9576,7 @@
       "put": {
         "operationId": "set_own_bgm",
         "summary": "把**客户自己的音乐**挂成本集(或整剧)配乐(免费;只做一次音频解析)",
-        "description": "把**客户自己的音乐**挂成本集(或整剧)配乐(免费;只做一次音频解析)。适用:MV、广告、品牌片等客户自带配乐。★★只能用客户自有或已获授权的音频:调用前必须向客户确认这段音乐的版权/授权(商用授权、平台播放授权),确认后才带 rights_confirmed:true;拿不准就先问,别替客户假设。网上下载的流行歌、影视原声不能用。传本地文件(file_path,自动上传)或已上传的音频地址(audio_url,须是本人经 upload-url kind=audio 直传的)或已登记的曲目(track_id,来自 list_bgm_cues),三选一。默认 align_to_start=true:从成片第 0 秒起、从音频第 0 秒开始放,覆盖全片(曲内起点 0、不平移、淡入 0);要跳过前奏传 track_offset_ms;要只挂某几镜或晚点进,传 align_to_start:false + sb_from/sb_to/start_shift_ms。gain_db 不传=跟随本集/整剧配乐音量档(set_episode_audio);音频比成片短时放完即停、结尾那段没有配乐(不从头循环,响应 warnings 会说)。★MV 项目不用本工具(409):MV 的歌是主音轨,建剧时用 mv_audio_url 传入。默认替换本集原有配乐段(含 AI 配乐);本剧有整剧共用段时会 409,按提示选 replace_shared / scope=\"drama\"。响应 will_play=false 时看 blockers(如本剧 bgm_enabled=false),按提示用 update_project_settings / set_episode_audio 打开。挂上后 list_bgm_cues(source=customer)与 get_bgm_status(customer_tracks)都能看到;compose_episode 重新合成后进成片(rerender_episode 不会带上)。★别再关掉平台配乐、本地 ffmpeg 混音后 register_external_delivery——那样交付来源变成「未知」,追溯链断掉。之后若改用 AI 配乐,generate_bgm 带 replace_own_bgm:true。",
+        "description": "把**客户自己的音乐**挂成本集(或整剧)配乐(免费;只做一次音频解析)。适用:MV、广告、品牌片等客户自带配乐。★★只能用客户自有或已获授权的音频:调用前必须向客户确认这段音乐的版权/授权(商用授权、平台播放授权),确认后才带 rights_confirmed:true;拿不准就先问,别替客户假设。网上下载的流行歌、影视原声不能用。传本地文件(file_path,自动上传)或已上传的音频地址(audio_url,须是本人经 upload-url kind=music 直传的)或已登记的曲目(track_id,来自 list_bgm_cues),三选一。★格式与上限:MP3/WAV/M4A/AAC/OGG/FLAC,单个文件 ≤200MB、时长 ≤10 分钟(无损整曲直接传,不用先在本机转码)。服务端会探测并把无损/高采样率/大于 15MB 的文件统一转成 AAC 256kbps、48kHz、立体声后进成片;≤15MB 的有损文件原样使用。非音频或超 10 分钟会 400。默认 align_to_start=true:从成片第 0 秒起、从音频第 0 秒开始放,覆盖全片(曲内起点 0、不平移、淡入 0);要跳过前奏传 track_offset_ms;要只挂某几镜或晚点进,传 align_to_start:false + sb_from/sb_to/start_shift_ms。gain_db 不传=跟随本集/整剧配乐音量档(set_episode_audio);音频比成片短时放完即停、结尾那段没有配乐(不从头循环,响应 warnings 会说)。★MV 项目不用本工具(409):MV 的歌是主音轨,建剧时用 mv_audio_url 传入。默认替换本集原有配乐段(含 AI 配乐);本剧有整剧共用段时会 409,按提示选 replace_shared / scope=\"drama\"。响应 will_play=false 时看 blockers(如本剧 bgm_enabled=false),按提示用 update_project_settings / set_episode_audio 打开。挂上后 list_bgm_cues(source=customer)与 get_bgm_status(customer_tracks)都能看到;compose_episode 重新合成后进成片(rerender_episode 不会带上)。★别再关掉平台配乐、本地 ffmpeg 混音后 register_external_delivery——那样交付来源变成「未知」,追溯链断掉。之后若改用 AI 配乐,generate_bgm 带 replace_own_bgm:true。",
         "tags": [
           "episodes"
         ],
@@ -10527,7 +10527,7 @@
       "get": {
         "operationId": "review_final_cut",
         "summary": "**成片体检**:导出前把整集过一遍——没出图的镜、字幕一屏放不下、人物没有身份锚、镜头连续性(跳轴)、以及一次错别字通读",
-        "description": "**成片体检**:导出前把整集过一遍——没出图的镜、字幕一屏放不下、人物没有身份锚、镜头连续性(跳轴)、以及一次错别字通读。\n★同时给 duration_check(成片实测时长 vs 分镜合计、差值来源)与 resolution(成片 vs 镜头源分辨率、是否放大);差值超过 5% 会多一条 final_cut_shorter_than_storyboard / final_cut_longer_than_storyboard 的 warn。\n★**建议式,不阻断**:can_export=false 只代表有 block 级问题值得先看,平台不会拦着你 compose_episode / get_export。把 findings 逐条讲给客户(code=问题类型、shots=命中的镜号、action=该调哪个工具去修),**由客户决定修还是照发**。\n★费用:本身免费,但默认会跑一次 LLM 错别字通读——那一步**要花钱**。不需要通读就传 proofread=false(更快也不扣费)。\n★字幕与错别字那几项的**原文**在官网体检面板里看,这里只给结论与镜号。",
+        "description": "**成片体检**:导出前把整集过一遍——没出图的镜、字幕一屏放不下、人物没有身份锚、镜头连续性(跳轴)、以及一次错别字通读。\n★同时给 duration_check(成片实测时长 vs 分镜合计、差值来源)与 resolution(成片 vs 镜头源分辨率、是否放大);差值超过 5% 会多一条 final_cut_shorter_than_storyboard / final_cut_longer_than_storyboard 的 warn。\n★**建议式,不阻断**:can_export=false 只代表有 block 级问题值得先看,平台不会拦着你 compose_episode / get_export。把 findings 逐条讲给客户(code=问题类型、shots=命中的镜号、action=该调哪个工具去修),**由客户决定修还是照发**。\n★费用:本身免费,但默认会跑一次 LLM 错别字通读——那一步**要花钱**。不需要通读就传 proofread=false(更快也不扣费)。\n★字幕与错别字那几项的**原文**在官网体检面板里看,这里只给结论与镜号。\n★**成片音画客观检测**(默认开,免费):解码当前成片文件本身,查 code 以 qc.av_ 开头的几类——av_black_tail/av_black_head/av_black_segment(纯黑屏,黑底带字的字卡不算)、av_no_audio/av_all_silent/av_silent_tail/av_silent_segment(无音轨/无声段)、av_transient_pop(环境声底上突然一下的爆音)、av_audio_dropout(镜头切换处断音)、av_level_jump(切点音量跳变)、av_duration_mismatch(成片与分镜合计差 >10%,仅在没有 duration_check 时出)。这几条额外带 detail(由时间点与 dB 拼成的中文说明)与 segments(start_s/end_s 秒,成片时间轴),**把时间点原样讲给客户**;阈值刻意保守,报出来的基本都值得听 / 看一眼。要解码整条成片,长片多等几秒到十几秒;不需要就传 av_check=false。qc.av_check_failed 只代表这次没测成(不代表成片有问题)。\n★改完(重拼 compose_episode)要**再跑一次本工具复审**,确认 qc.av_* 那几条消失。",
         "tags": [
           "episodes"
         ],
@@ -16463,6 +16463,23 @@
                       }
                     ]
                   },
+                  "injection_opt_out": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "scene_state",
+                            "color_script"
+                          ]
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "expression_hint": {
                     "anyOf": [
                       {
@@ -19036,7 +19053,7 @@
       "get": {
         "operationId": "get_shot_prompts",
         "summary": "读某一镜的四条提示词**正文**(image_prompt=首帧画面 / video_prompt=动态表演 / first_frame_prompt=开始时什么样 / last_frame_prompt=结束时什么样),供直接微调后用 u",
-        "description": "读某一镜的四条提示词**正文**(image_prompt=首帧画面 / video_prompt=动态表演 / first_frame_prompt=开始时什么样 / last_frame_prompt=结束时什么样),供直接微调后用 update_shot 写回。免费。★回执里的 terminal_desc_missing=true 表示本镜标为「状态改变」却三处都没说终态——出尾帧会被前置闸拦下,修法是把结束状态写进 last_frame_prompt(别重试出图,重试必然重复被拒且照常扣费)。★pose_timeline_stale 非 null = 本镜动作起止姿态里的秒数时间轴超出了当前时长(多见于改短 duration 后),出视频时那一端已自动不送;新时间轴写进 video_prompt。★同时回 description(画面描述)、lighting(本镜用光)与 sound_effect(本镜音效)现值——review_storyboards 的禁区词命中常在 description / sound_effect,改前先在这里读;用光写 lighting。★同时回 shot_type(景别)/ angle(机位)/ camera_movement(运镜)/ continuity_intent(剪辑意图)现值——update_shot 改完这几项就在这里回读核对(整集 get_storyboards 不含它们);null=未设。★同时回 action(动作,update_shot 可改,改前先在这里读)与 action_in / action_out(动作起止姿态,只读)现值。★同时回 shot_constraints(拍摄约束,逐条原文数组,null=无)与 negative_action(禁止项,null=无)现值——出图送 [SHOT CONSTRAINTS] / [DO NOT GENERATE] / [DO NOT IN THIS SHOT] 就来自这两条;改了正文后它们仍是旧要求时用 update_shot 改或清空。★同时回 frame_contract{on_screen_count, subject_kind, stale, stale_fields?, binding_conflict?, note?}:本镜构图契约的**结论**——出图组织画面、帧审计判人数都按它(契约本体不对外)。stale=true = 契约生成后改过景别 / 绑定 / 画面描述等、可能已过期;binding_conflict=true = 绑定的角色全部只出声音而契约仍要画人;两种都按 note 建议客户调 rederive_shot_contract(按 token 后付)。★同时回 expression_hint(本镜作者指定的面部表情,null=未指定、由平台按台词反推),改它用 update_shot。expression_inferred 是拆镜 AI 在剧本没写神态时按本镜内容推断的表情(只读;null=没推断,或本镜台词/动作/氛围/描述/强度改过、推断已过期不再使用);它优先级低于 expression_hint——推断不合意就用 update_shot 写 expression_hint 覆盖它。★逐镜按需:改哪镜读哪镜(整集列表 get_storyboards 不含提示词)。★返回的 asset_tokens 是正文里的补充参考标记(@char:N / @scene:M),改写时原样保留即可:本镜注入谁的定妆图由绑定决定(get_storyboards 的 character_ids / scene_id),删标记不会让已绑定的人消失;带 #变体 的标记是那张变体图的唯一来源;给未绑定的角色写标记会把他的图注入进来。★这是分镜表里的正文层;出图/出视频时平台还会在其上拼身份锚、一致性约束与参考图指令(不在此处,也无需你写)。改完提示词不会自动重出图/视频,要让画面跟上得再 regen 对应镜。★first_frame_prompt 是真实字段(空就是 null,不会回退成 image_prompt);first_frame_basis 说首帧正文以哪条为准:first_frame_prompt=它作为 [START FRAME] 段排在 image_prompt 之前、压过它,image_prompt=首帧只按 image_prompt 出。review 层 agent_qc 素材的 shot_spec 同一口径。★continuity_intent_source=剪辑意图的来源(author 作者声明 / inferred 系统推断 / system 运行时写入 / null 旧数据未知)。",
+        "description": "读某一镜的四条提示词**正文**(image_prompt=首帧画面 / video_prompt=动态表演 / first_frame_prompt=开始时什么样 / last_frame_prompt=结束时什么样),供直接微调后用 update_shot 写回。免费。★回执里的 terminal_desc_missing=true 表示本镜标为「状态改变」却三处都没说终态——出尾帧会被前置闸拦下,修法是把结束状态写进 last_frame_prompt(别重试出图,重试必然重复被拒且照常扣费)。★pose_timeline_stale 非 null = 本镜动作起止姿态里的秒数时间轴超出了当前时长(多见于改短 duration 后),出视频时那一端已自动不送;新时间轴写进 video_prompt。★同时回 description(画面描述)、lighting(本镜用光)与 sound_effect(本镜音效)现值——review_storyboards 的禁区词命中常在 description / sound_effect,改前先在这里读;用光写 lighting。★同时回 shot_type(景别)/ angle(机位)/ camera_movement(运镜)/ continuity_intent(剪辑意图)现值——update_shot 改完这几项就在这里回读核对(整集 get_storyboards 不含它们);null=未设。★同时回 action(动作,update_shot 可改,改前先在这里读)与 action_in / action_out(动作起止姿态,只读)现值。★同时回 shot_constraints(拍摄约束,逐条原文数组,null=无)与 negative_action(禁止项,null=无)现值——出图送 [SHOT CONSTRAINTS] / [DO NOT GENERATE] / [DO NOT IN THIS SHOT] 就来自这两条;改了正文后它们仍是旧要求时用 update_shot 改或清空。★同时回 platform_injections{scene_state, color_script}:出图时平台自动拼进 prompt、改正文改不到的两块的**现值与来源**——scene_state.items 每条给实体、状态、来自第几镜的哪条账本事件(event_id),suppressed 是因本镜无人 / 状态来自别的场景而没注入的;color_script 给脚本 id / 名称 / 怎么匹配上的(matched_by:shot-range 镜号范围 / tag 标签 / scene-dominant 同场景兜底 / episode-dominant 本集兜底)与实际送出的文字。画面里反复出现正文没写的人或物、色调不对时先看这里;不想要用 update_shot 的 injection_opt_out 逐镜关掉(现值在 injection_opt_out)。★同时回 frame_contract{on_screen_count, subject_kind, stale, stale_fields?, binding_conflict?, note?}:本镜构图契约的**结论**——出图组织画面、帧审计判人数都按它(契约本体不对外)。stale=true = 契约生成后改过景别 / 绑定 / 画面描述等、可能已过期;binding_conflict=true = 绑定的角色全部只出声音而契约仍要画人;两种都按 note 建议客户调 rederive_shot_contract(按 token 后付)。★同时回 expression_hint(本镜作者指定的面部表情,null=未指定、由平台按台词反推),改它用 update_shot。expression_inferred 是拆镜 AI 在剧本没写神态时按本镜内容推断的表情(只读;null=没推断,或本镜台词/动作/氛围/描述/强度改过、推断已过期不再使用);它优先级低于 expression_hint——推断不合意就用 update_shot 写 expression_hint 覆盖它。★逐镜按需:改哪镜读哪镜(整集列表 get_storyboards 不含提示词)。★返回的 asset_tokens 是正文里的补充参考标记(@char:N / @scene:M),改写时原样保留即可:本镜注入谁的定妆图由绑定决定(get_storyboards 的 character_ids / scene_id),删标记不会让已绑定的人消失;带 #变体 的标记是那张变体图的唯一来源;给未绑定的角色写标记会把他的图注入进来。★这是分镜表里的正文层;出图/出视频时平台还会在其上拼身份锚、一致性约束与参考图指令(不在此处,也无需你写)。改完提示词不会自动重出图/视频,要让画面跟上得再 regen 对应镜。★first_frame_prompt 是真实字段(空就是 null,不会回退成 image_prompt);first_frame_basis 说首帧正文以哪条为准:first_frame_prompt=它作为 [START FRAME] 段排在 image_prompt 之前、压过它,image_prompt=首帧只按 image_prompt 出。review 层 agent_qc 素材的 shot_spec 同一口径。★continuity_intent_source=剪辑意图的来源(author 作者声明 / inferred 系统推断 / system 运行时写入 / null 旧数据未知)。",
         "tags": [
           "storyboards"
         ],

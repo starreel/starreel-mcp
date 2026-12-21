@@ -1713,6 +1713,12 @@ to close") tells the vendor to fit that entire sequence into each 3-second shot.
   send `proofread: false` to skip it). `can_export: false` only means something
   is worth a look — the platform will **not** block `compose_episode` or
   `get_export`. Walk the findings past the user and let them decide.
+  It also decodes the final-cut file itself (free; `av_check: false` skips it):
+  `qc.av_*` findings flag pure-black stretches (tail/head/mid), missing or silent
+  audio, sudden pops over the ambient bed, audio dropouts and loudness jumps at
+  shot cuts — each with `detail` and `segments` (seconds on the final-cut
+  timeline). Read the timestamps to the user; after re-composing, run
+  `review_final_cut` again to confirm they are gone.
   `audit_silent_shot_audio` catches reaction shots that should be silent but are
   louder than the speaking shots around them (only relevant when the drama uses
   clip audio); it is **slow** — 6–10s per shot — so run it once before the final
@@ -1806,6 +1812,12 @@ to close") tells the vendor to fit that entire sequence into each 3-second shot.
   a `warning` above 5%) and `resolution` (`upscaled=true` = the final cut was scaled up from
   lower-resolution shots). Tell the customer before they time BGM / voice-over to the storyboard;
   use `default_transition=cut` if the lengths must match. `duration_sec` is measured, not rounded.
+- **Final cut failed?** `get_final_cut` with `status=failed` returns `failure`: `stage`
+  (prepare / probe / render / upload / execution), `code`, a human-readable `reason` (tell the
+  customer as-is), `retryable`, `action`, a sanitized `detail`, and `shots` when the error points
+  at specific shots. `retryable=true` → just `compose_episode` again (free); `retryable=false` →
+  follow `action`, do not re-compose in a loop. `status=queued` with `previous_attempt` = the last
+  attempt failed and was re-queued automatically — wait, don't compose again.
 - **What did this drama cost?** `get_drama_bill` — per kind `charged` / `refunded`
   / `net`. **`net` is the spend** (same number as the web "spent on this drama"
   and `get_budget_status`); `charged` includes failed calls that were refunded

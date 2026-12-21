@@ -13,7 +13,7 @@
 import { realpathSync } from 'node:fs'
 import { sep } from 'node:path'
 
-export type UploadKind = 'image' | 'video' | 'audio' | 'footage' | 'lut'
+export type UploadKind = 'image' | 'video' | 'audio' | 'music' | 'footage' | 'lut'
 
 export const MEDIA_EXT_BY_KIND: Record<UploadKind, ReadonlySet<string>> = {
   image: new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']),
@@ -21,6 +21,8 @@ export const MEDIA_EXT_BY_KIND: Record<UploadKind, ReadonlySet<string>> = {
   // 0.1.63 实拍素材镜（整段视频当某镜的成片）：格式同 video，额度更大（后端 presign kind=footage）
   footage: new Set(['.mp4', '.mov', '.webm', '.m4v']),
   audio: new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']),
+  // 客户自有整曲配乐(set_own_bgm,后端 presign kind=music:≤200MB;audio 档是参考音频的 15MB 厂商额度)
+  music: new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg']),
   // 剧级调色查找表(update_project_settings 的 color_lut,后端 presign kind=lut 只收 .cube)
   lut: new Set(['.cube']),
 }

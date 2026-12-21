@@ -1808,6 +1808,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '★duration_sec = 成片文件实测时长(秒,保留两位小数,不取整)。duration_check = 分镜合计 declared_total_s / 实测 actual_duration_s / 差值 delta_s 与来源 causes(transition_overlap=转场重叠,other=片长与声明不符);差值超过 5% 带 warning 与 suggestion,原样讲给客户——按分镜时长做配乐 / 口播的客户最容易踩。' +
       '★resolution = 成片分辨率 / 镜头源分辨率,upscaled=true 表示成片是放大出来的,要讲给客户。' +
       '★bgm_stale=true 表示配乐在成片之后生成/改动、尚未进成片:重新 compose_episode(免费)即可,别用 re-render。' +
+      '★status=failed 时返回 failure:stage(prepare 准备时间线 / probe 探测镜头素材 / render 渲染 / upload 上传 / execution 执行环境)+ stage_label、code(原因码,如 source_unreachable 读素材超时、source_missing 素材已不存在、render_graph_error 平台渲染流程出错、render_aborted 渲染被中止、interrupted 执行机重启)、reason(中文摘要,原样讲给客户)、retryable(true=直接再 compose_episode 即可,免费;false=重试大概率同样失败,按 action 处理,别反复重拼)、action、detail(脱敏的报错摘录,反馈平台时附上)、shots(报错指向的镜,有才给)。status=queued 且带 previous_attempt = 上一次尝试失败、已自动重新排队,等着就行,别重复 compose_episode。' +
       '★若设过当前交付版(register_external_delivery 登记的外部版,或 set_current_delivery 指定的平台版),另返回 delivery——那才是客户实际收到的一版;download_url 仍是平台最新一次拼的成片。' +
       '要看每一版成片用了什么、哈希是多少,用 list_deliveries。' +
       '★返回 hit_stop_shots = 剪辑层给哪些镜加了「命中定格」(画面在打击点停一下)、落在本镜/成片第几毫秒:客户说某镜中途「顿一下」「卡顿」先看这里,落点不对用 set_shot_post(hit_stop_at_ms) 校正或 hit_stop=false 关掉,再 compose_episode(都免费),别去重出视频。',
@@ -1830,15 +1831,28 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       + '(code=问题类型、shots=命中的镜号、action=该调哪个工具去修),**由客户决定修还是照发**。'
       + '\n★费用:本身免费,但默认会跑一次 LLM 错别字通读——那一步**要花钱**。'
       + '不需要通读就传 proofread=false(更快也不扣费)。'
-      + '\n★字幕与错别字那几项的**原文**在官网体检面板里看,这里只给结论与镜号。',
+      + '\n★字幕与错别字那几项的**原文**在官网体检面板里看,这里只给结论与镜号。'
+      + '\n★**成片音画客观检测**(默认开,免费):解码当前成片文件本身,查 code 以 qc.av_ 开头的几类——'
+      + 'av_black_tail/av_black_head/av_black_segment(纯黑屏,黑底带字的字卡不算)、'
+      + 'av_no_audio/av_all_silent/av_silent_tail/av_silent_segment(无音轨/无声段)、'
+      + 'av_transient_pop(环境声底上突然一下的爆音)、av_audio_dropout(镜头切换处断音)、'
+      + 'av_level_jump(切点音量跳变)、av_duration_mismatch(成片与分镜合计差 >10%,仅在没有 duration_check 时出)。'
+      + '这几条额外带 detail(由时间点与 dB 拼成的中文说明)与 segments(start_s/end_s 秒,成片时间轴),'
+      + '**把时间点原样讲给客户**;阈值刻意保守,报出来的基本都值得听 / 看一眼。'
+      + '要解码整条成片,长片多等几秒到十几秒;不需要就传 av_check=false。'
+      + 'qc.av_check_failed 只代表这次没测成(不代表成片有问题)。'
+      + '\n★改完(重拼 compose_episode)要**再跑一次本工具复审**,确认 qc.av_* 那几条消失。',
     {
       episode_id: z.number().int().positive(),
       proofread: z.boolean().optional()
         .describe('是否跑 LLM 错别字通读(默认 true,**要花钱**);传 false 跳过这一步'),
+      av_check: z.boolean().optional()
+        .describe('是否解码成片做音画客观检测(黑屏/静音/爆音/断音/切点跳变,默认 true,免费但多等几秒);传 false 跳过'),
     },
-    async ({ episode_id, proofread }) =>
-      jsonResult(await client.produceGet(
-        `/episodes/${episode_id}/qc${proofread === false ? '?proofread=0' : ''}`)),
+    async ({ episode_id, proofread, av_check }) => {
+      const q = [proofread === false ? 'proofread=0' : '', av_check === false ? 'av=0' : ''].filter(Boolean)
+      return jsonResult(await client.produceGet(`/episodes/${episode_id}/qc${q.length ? `?${q.join('&')}` : ''}`))
+    },
   )
   server.tool(
     'audit_silent_shot_audio',
@@ -2595,7 +2609,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       'kind=lut 上传 .cube 调色查找表,返回地址填进 update_project_settings 的 color_lut。免费。',
     {
       file_path: z.string().describe('本地图片绝对路径(jpg/png/webp)'),
-      kind: z.enum(['image', 'video', 'audio', 'lut']).optional().describe('默认 image;视频编辑的参考视频/音频可选 video/audio;剧级调色查找表(.cube,给 update_project_settings 的 color_lut)选 lut'),
+      kind: z.enum(['image', 'video', 'audio', 'music', 'lut']).optional().describe('默认 image;视频编辑的参考视频/音频可选 video/audio(参考音频 ≤15MB);客户整首配乐(给 set_own_bgm 的 audio_url)选 music(≤200MB、≤10 分钟);剧级调色查找表(.cube,给 update_project_settings 的 color_lut)选 lut'),
     },
     async ({ file_path, kind }) => {
       const url = await client.uploadLocalFile(file_path, kind ?? 'image')
@@ -3542,6 +3556,11 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       negative_action: z.string().max(240).nullable().optional().describe('本镜**禁止项**(≤240 字,分号或换行分隔多条,如「不要看向镜头；不要出现某道具」;**全量覆盖**现值,null 或空串清空)。' +
         '出图出视频作为 [DO NOT IN THIS SHOT] 段送达。其中「不要出现 X」这类缺席声明接缝审核也读(同 shot_constraints)。' +
         '★改 action 时平台可能按灰度自动清空它(回执 derived_fields_reset 会说),同一请求一起写就不会被清。现值用 get_shot_prompts 读。改完不会自动重出图/视频'),
+      injection_opt_out: z.array(z.enum(['scene_state', 'color_script'])).nullable().optional().describe('逐镜**关掉平台自动注入块**(全量覆盖;[] 或 null 恢复)。' +
+        'scene_state = 世界状态账本的 [SCENE-STATE](实体在本镜时点的状态,如道具挂在谁身上),color_script = 色彩脚本的调色文字。' +
+        '这两块是平台在出图/出视频时自动拼进去的,改分镜正文改不到;get_shot_prompts 的 platform_injections 能看到本镜正在送哪些内容、来自哪条事件/哪条脚本。' +
+        '★什么时候用:注入的内容和本镜画面打架(空景被注入人物状态、别的场景的配色进了本镜),反复出图都画出正文里没有的东西。' +
+        '状态本身错了优先改账本(delete_world_state_event / add_world_state_event),只是本镜不想要才用这个开关。改完不会自动重出图,要让画面跟上需重生本镜'),
       expression_hint: z.string().max(120).nullable().optional().describe('本镜角色的**面部表情/神态**(≤120 字,一句具体的面部描述,如「眼眶泛红、强忍泪水、嘴角紧抿」)。' +
         '填了就**压过**平台按台词/氛围的反推——反推只有 7 种预设情绪、且台词里没有情绪词时什么都不加,剧本神态写在动作或旁白里的镜常常因此画成平静脸。' +
         '它总会压过平台反推并送进**出图**提示词;但「作为独立表情块送达、不被身份锁当成五官描述作废」与「送进视频提示词、整段保持首帧表情」两项**目前按剧灰度开放**' +
@@ -3586,6 +3605,10 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '★同时回 shot_type(景别)/ angle(机位)/ camera_movement(运镜)/ continuity_intent(剪辑意图)现值——update_shot 改完这几项就在这里回读核对(整集 get_storyboards 不含它们);null=未设。' +
       '★同时回 action(动作,update_shot 可改,改前先在这里读)与 action_in / action_out(动作起止姿态,只读)现值。' +
       '★同时回 shot_constraints(拍摄约束,逐条原文数组,null=无)与 negative_action(禁止项,null=无)现值——出图送 [SHOT CONSTRAINTS] / [DO NOT GENERATE] / [DO NOT IN THIS SHOT] 就来自这两条;改了正文后它们仍是旧要求时用 update_shot 改或清空。' +
+      '★同时回 platform_injections{scene_state, color_script}:出图时平台自动拼进 prompt、改正文改不到的两块的**现值与来源**——' +
+      'scene_state.items 每条给实体、状态、来自第几镜的哪条账本事件(event_id),suppressed 是因本镜无人 / 状态来自别的场景而没注入的;' +
+      'color_script 给脚本 id / 名称 / 怎么匹配上的(matched_by:shot-range 镜号范围 / tag 标签 / scene-dominant 同场景兜底 / episode-dominant 本集兜底)与实际送出的文字。' +
+      '画面里反复出现正文没写的人或物、色调不对时先看这里;不想要用 update_shot 的 injection_opt_out 逐镜关掉(现值在 injection_opt_out)。' +
       '★同时回 frame_contract{on_screen_count, subject_kind, stale, stale_fields?, binding_conflict?, note?}:本镜构图契约的**结论**——' +
       '出图组织画面、帧审计判人数都按它(契约本体不对外)。stale=true = 契约生成后改过景别 / 绑定 / 画面描述等、可能已过期;' +
       'binding_conflict=true = 绑定的角色全部只出声音而契约仍要画人;两种都按 note 建议客户调 rederive_shot_contract(按 token 后付)。' +
@@ -3864,7 +3887,9 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
     '把**客户自己的音乐**挂成本集(或整剧)配乐(免费;只做一次音频解析)。适用:MV、广告、品牌片等客户自带配乐。' +
       '★★只能用客户自有或已获授权的音频:调用前必须向客户确认这段音乐的版权/授权(商用授权、平台播放授权),' +
       '确认后才带 rights_confirmed:true;拿不准就先问,别替客户假设。网上下载的流行歌、影视原声不能用。' +
-      '传本地文件(file_path,自动上传)或已上传的音频地址(audio_url,须是本人经 upload-url kind=audio 直传的)或已登记的曲目(track_id,来自 list_bgm_cues),三选一。' +
+      '传本地文件(file_path,自动上传)或已上传的音频地址(audio_url,须是本人经 upload-url kind=music 直传的)或已登记的曲目(track_id,来自 list_bgm_cues),三选一。' +
+      '★格式与上限:MP3/WAV/M4A/AAC/OGG/FLAC,单个文件 ≤200MB、时长 ≤10 分钟(无损整曲直接传,不用先在本机转码)。' +
+      '服务端会探测并把无损/高采样率/大于 15MB 的文件统一转成 AAC 256kbps、48kHz、立体声后进成片;≤15MB 的有损文件原样使用。非音频或超 10 分钟会 400。' +
       '默认 align_to_start=true:从成片第 0 秒起、从音频第 0 秒开始放,覆盖全片(曲内起点 0、不平移、淡入 0);' +
       '要跳过前奏传 track_offset_ms;要只挂某几镜或晚点进,传 align_to_start:false + sb_from/sb_to/start_shift_ms。' +
       'gain_db 不传=跟随本集/整剧配乐音量档(set_episode_audio);音频比成片短时放完即停、结尾那段没有配乐(不从头循环,响应 warnings 会说)。' +
@@ -3876,8 +3901,8 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
     {
       episode_id: z.number().int().positive(),
       rights_confirmed: z.literal(true).describe('客户已确认这段音频是自有或已获授权的(必须为 true,否则 400)'),
-      file_path: z.string().optional().describe('本地音频路径(MP3/WAV/M4A/AAC/OGG/FLAC;自动上传)'),
-      audio_url: z.string().optional().describe('已经用 upload-url(kind=audio)直传拿到的 public_url'),
+      file_path: z.string().optional().describe('本地音频路径(MP3/WAV/M4A/AAC/OGG/FLAC,≤200MB、≤10 分钟;自动上传)'),
+      audio_url: z.string().optional().describe('已经用 upload-url(kind=music,整曲配乐档 ≤200MB)直传拿到的 public_url'),
       track_id: z.number().int().positive().optional().describe('已登记的客户曲目 id(list_bgm_cues 里 source=customer 那条的 bgm_track_id;AI/曲库曲目会 400)'),
       name: z.string().max(200).optional().describe('曲目名(给客户看的,不填用文件名)'),
       scope: z.enum(['episode', 'drama']).optional().describe('episode=只挂本集(默认);drama=整剧每一集共用(会替换整剧所有配乐段)'),
@@ -3895,7 +3920,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
     async ({ episode_id, file_path, audio_url, ...rest }) => {
       const url = audio_url && audio_url.trim()
         ? audio_url.trim()
-        : (file_path ? await client.uploadLocalFile(file_path, 'audio') : '')
+        : (file_path ? await client.uploadLocalFile(file_path, 'music') : '')
       if (!url && rest.track_id == null) throw new Error('file_path / audio_url / track_id 至少提供一个')
       return jsonResult(await client.producePut(`/episodes/${episode_id}/own-bgm`, { ...rest, ...(url ? { audio_url: url } : {}) }))
     },
