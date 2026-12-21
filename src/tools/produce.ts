@@ -938,6 +938,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
     'get_pipeline_status',
     '查某一集完整工作流的进度(script_rewrite/提取/分镜/语音/出图/出视频/合成/配乐/终拼…各步 ' +
       'done/partial/pending/not_required)。照它按序推进、不跳步。免费。' +
+      '带 slice_writeback_shots 时 = 这些镜的场景组视频已出、正逐镜切段写回(已扣费),别重出。' +
       '★一键 / 混合模式(托管灰度内)的剧额外返回 next_action(action=run 托管环节直接做 / wait_running 后台还在跑、等它落库别重复派 / wait_customer 客户把控环节或没有预算预检的步骤先问 / ask_customer 有待问事项先汇总问 / done 各步完成——先按 tool=review_final_cut 审成片、有问题修完重拼复审,再出交付报告;tool=该调哪个工具)与 pending_questions,照 next_action 推进。' +
       'asset_versions_summary 将 generated、input_consistent、review_valid、adopted 和 current_effective 分开计数；不能把 generate_videos.completed 当当前有效数量。' +
       '★generate_images / generate_videos 的 status=done 只表示「已生成」，不代表可交付：看同一步的 validity（current_effective 当前有效 / input_changed 生成后输入已变，changed_by 列出是剧级设定、镜头本身还是哪个角色变了 / input_unknown / unreviewed / review_failed），validity.note 不为空时先把它告诉客户。输入变了不一定影响画面，别据此整集重出（付费），先用 get_asset_versions 逐镜看原因。' +
@@ -1129,6 +1130,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   server.tool(
     'get_storyboards',
     '读某一集的分镜列表(供审阅/查进度)。含每镜首帧(first_frame_image)与视频(video_url)是否就绪。' +
+      '★**video_status=slice_writeback(带 slice_writeback 字段)= 场景组视频已出、已扣费,平台正在逐镜切段写回**(每镜约 20 秒,组员依次换新):此刻 video_url 还是旧片(组首镜可能暂挂整组片)不代表没出,**别重出、别重跑场景组**,1~3 分钟后再查。' +
       '★**video_url 不一定是成片里用的那一版**:做过旁白换轨(revoice_narration)、声线统一、对白替换的镜,成片用的是换轨产物,' +
       '看 effective_video_url(effective_video_source=dialogue_replaced 即换轨产物,raw=就是 video_url);预览、自查声音、本地剪辑一律用 effective_video_url。' +
       '★video_quality_issues 含 narration_overflow = 旁白比视频长、句尾被截掉(overflow_s 秒),处置看 hint。' +
@@ -3245,6 +3247,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   server.tool(
     'regenerate_shot_video',
     '确认后重生某镜视频(可选新 prompt)。' +
+      '\n★收到 **409 SLICE_WRITEBACK_IN_PROGRESS** = 本镜所在场景组视频刚出完(已扣费)、正在切段写回(get_storyboards 里 video_status=slice_writeback),本次未执行未扣费;等 1~3 分钟写回完再看,别重试重出。' +
       '\n★收到 **409「本镜是用户上传的实拍素材」** = 该镜被 upload_shot_footage 登记成实拍素材镜,不是模型问题,换引擎无用;' +
       '要用 AI 视频覆盖它就带 replace_user_footage=true,要保留素材就别重生。' +
       '\n★收到 **409 + `in_flight_generation_id`** = 这一镜还有一条生成没跑完,而且它不是按这次的内容发起的' +
@@ -3603,6 +3606,10 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       negative_action: z.string().max(240).nullable().optional().describe('本镜**禁止项**(≤240 字,分号或换行分隔多条,如「不要看向镜头；不要出现某道具」;**全量覆盖**现值,null 或空串清空)。' +
         '出图出视频作为 [DO NOT IN THIS SHOT] 段送达。其中「不要出现 X」这类缺席声明接缝审核也读(同 shot_constraints)。' +
         '★改 action 时平台可能按灰度自动清空它(回执 derived_fields_reset 会说),同一请求一起写就不会被清。现值用 get_shot_prompts 读。改完不会自动重出图/视频'),
+      era_crossover: z.union([z.string().max(200), z.boolean()]).nullable().optional().describe('**有意跨时代镜登记**(≤200 字说明,或 true;null / false / 空串 = 取消登记)。' +
+        '剧情有意让另一时代的角色出现在这镜(穿越 / 传承 / 回忆同框),而剧级时代设定是一档时,这镜每次出图都会被 era_identity_ref_blocked 拦、allow_era_ref_conflict 只管那一次。' +
+        '登记一次,这镜**之后所有出图**都按已同意处理:角色定妆参考保留不剔、不再拦;成图后帧审计的时代维照审照记但不因时代冲突拒(别的缺陷照拒)。没登记的镜照旧拦。' +
+        '★这等于长期放行该镜的时代冲突' + ALWAYS_ASK('登记 era_crossover ') + ':先把哪几镜、为什么跨时代说给客户,客户同意后才写。造型真不对就改定妆图,整剧时代设定错了就 set_era_contract。现值用 get_shot_prompts 读(era_crossover:{reason, at} 或 null)'),
       injection_opt_out: z.array(z.enum(['scene_state', 'color_script'])).nullable().optional().describe('逐镜**关掉平台自动注入块**(全量覆盖;[] 或 null 恢复)。' +
         'scene_state = 世界状态账本的 [SCENE-STATE](实体在本镜时点的状态,如道具挂在谁身上),color_script = 色彩脚本的调色文字。' +
         '这两块是平台在出图/出视频时自动拼进去的,改分镜正文改不到;get_shot_prompts 的 platform_injections 能看到本镜正在送哪些内容、来自哪条事件/哪条脚本。' +
@@ -5294,6 +5301,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
   server.tool(
     'regenerate_scene_group',
     '确认后重出一个场景组(整组一次视频请求,后台异步;用 get_storyboards 轮询各镜 video_url)。' +
+      '组视频出完后各镜是**逐镜切段写回**的(每镜约 20 秒):写回期间镜的 video_status=slice_writeback、video_url 仍是旧片,这不是失败,别据此再重出;此时报价/重出会回 409 SLICE_WRITEBACK_IN_PROGRESS(未扣费、报价不作废)。' +
       '分组、引擎都由 quote_id 钉死,这里不能改;报价后组内任一镜被改、或分组变了,quote 作废(409),重新报价即可(免费)。' +
       CONFIRM_HINT,
     {
