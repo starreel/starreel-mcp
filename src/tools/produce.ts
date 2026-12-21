@@ -51,22 +51,44 @@ function jsonResult(data: unknown) {
  * 视频报价的引擎对比（后端 engine_comparison）按 engine 附上 model_guide 的实测卡片——各引擎优劣只认 MODEL_GUIDE.video_engines
  * 这一份（单一真相源），后端只给数与能力限制，不写文案。
  */
+/** 按 engine 附上 model_guide 里该引擎的实测优劣（单一真相源，不另写文案） */
+function attachEngineGuide(e: any) {
+  const c = MODEL_GUIDE.video_engines.find((m) => m.id === e?.engine)
+  return c ? { ...e, guide: { price: c.price, strengths: c.strengths, weaknesses: c.weaknesses, best_for: c.best_for, ...(c.avoid_for ? { avoid_for: c.avoid_for } : {}), measured_at: c.measured_at } } : e
+}
 export function withEngineGuide(data: any) {
   const cmp = data?.engine_comparison
   if (!cmp || !Array.isArray(cmp.engines)) return data
-  const cards = new Map(MODEL_GUIDE.video_engines.map((m) => [m.id, m]))
   return {
     ...data,
     engine_comparison: {
       ...cmp,
-      engines: cmp.engines.map((e: any) => {
-        const c = cards.get(e?.engine)
-        return c ? { ...e, guide: { price: c.price, strengths: c.strengths, weaknesses: c.weaknesses, best_for: c.best_for, ...(c.avoid_for ? { avoid_for: c.avoid_for } : {}), measured_at: c.measured_at } } : e
-      }),
+      engines: cmp.engines.map(attachEngineGuide),
       guide_ref: '各引擎 guide 摘自 get_capabilities_guide(section=model_guide) 的 video_engines(实测快照,数字以报价为准);怎么选看同一节的 video_decision',
     },
   }
 }
+/**
+ * 视频三个报价入口（调用以闭包传入，路径字面量留在调用点——audit-mcp-coverage 按它静态比对门面端点）：所选引擎被判不可用（后端 409 MODEL_UNAVAILABLE，未报价未扣费）时把结构化回执原样交给 agent——
+ * 整集的替代方案要把 alternatives[i].shot_engines（分镜 id → 引擎）原样传回 quote_videos 才能复现那个数，只留 message 会丢掉它。
+ * 其它错误照旧抛出。
+ */
+async function videoQuote(call: () => Promise<unknown>) {
+  try {
+    return withEngineGuide(await call())
+  } catch (e: any) {
+    if (e?.status === 409 && e?.body?.code === 'MODEL_UNAVAILABLE') {
+      const b = e.body
+      return { http_status: 409, ...b, ...(Array.isArray(b.alternatives) ? { alternatives: b.alternatives.map(attachEngineGuide) } : {}) }
+    }
+    throw e
+  }
+}
+const ENGINE_UNAVAILABLE_HINT = (retry: string) =>
+  '\n★**所选视频引擎不可用 ⇒ http_status=409、code=MODEL_UNAVAILABLE**(控制台停用 / 题材关闭 / 登记表判不可用;确认过方案的剧还含服务商连续故障):' +
+  '没有 quote_id、未扣费。message = 原因;blocked_shots = 受影响的镜(只有这些镜被拦,其余镜的引擎可用);' +
+  'alternatives[] = 当前可替代的引擎,每个带 estimated_points(与' + retry + '重新报价得到的数同一口径)和 guide(实测优劣)。' +
+  '必须停下把原因、各替代引擎的点数和主要劣势原样讲给客户,客户选定后' + retry + '重新报价;别自己替客户换引擎,也别拿同一引擎反复重试。'
 const COMPARE_ENGINES_ARG = {
   compare_engines: z.boolean().optional().describe('默认 true:回执附 engine_comparison(各可用引擎按同口径重报的点数、不适用的原因、实测优劣)。只要本报价、不要对比时传 false(少几次内部报价调用)'),
 }
@@ -1777,6 +1799,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '拆成逐镜的场景组只计没出视频的组员。' +
       '只想重出个别已出过视频的镜,用 quote_regenerate_shot_video 的 model 更省。' +
       ENGINE_COMPARE_HINT('把该引擎条目里的 shot_engines(或 recommendation.shot_engines)原样传回 quote_videos 重新报价') +
+      ENGINE_UNAVAILABLE_HINT('把该项的 shot_engines 原样传回 quote_videos ') +
       '整集的 engines[] 是「能换的镜全换成该引擎」:inapplicable_shots = 这个引擎接不了的镜(带原因,通常是时长超单镜上限),它们留在原引擎计价;' +
       'ungrouped_groups = 换引擎会拆开的场景组数。' +
       '**recommendation = 推荐的省钱组合**(没有更省的就是 null):场景组整组留在原引擎(保留组内连贯与关键帧,即「需要连续动作的组仍用原引擎」),' +
@@ -1790,7 +1813,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       ...COMPARE_ENGINES_ARG,
     },
     async ({ episode_id, shot_engines, compare_engines }) =>
-      jsonResult(withEngineGuide(await client.producePost(`/episodes/${episode_id}/videos/quote`, { ...(shot_engines ? { shot_engines } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
+      jsonResult(await videoQuote(() => client.producePost(`/episodes/${episode_id}/videos/quote`, { ...(shot_engines ? { shot_engines } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'generate_videos',
@@ -3236,7 +3259,8 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '本镜时长也不能超过该引擎单镜上限(seedance-2.5/wan3.0 30s,hailuo-3 15s),超了 400(厂商会截断)。' +
       '适用:某镜在本剧引擎上反复失败/被厂商审核拒/镜内自剪,单独换一个引擎试。' +
       '★同剧混用引擎有画风/身份漂移风险,换完先看这一镜再决定要不要推广;写实真人镜别换 wan3.0/wan3.0-prime(真人脸 720p+ 常被厂商拒)。' +
-      ENGINE_COMPARE_HINT('带上该引擎作为 model 重新 quote_regenerate_shot_video') + 'cheapest = 能报出价的引擎里最省的那个。',
+      ENGINE_COMPARE_HINT('带上该引擎作为 model 重新 quote_regenerate_shot_video') + 'cheapest = 能报出价的引擎里最省的那个。' +
+      ENGINE_UNAVAILABLE_HINT('带上该引擎作为 model '),
     {
       storyboard_id: z.number().int().positive(),
       model: z.enum(VIDEO_ENGINES).optional().describe(
@@ -3244,7 +3268,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       ...COMPARE_ENGINES_ARG,
     },
     async ({ storyboard_id, model, compare_engines }) =>
-      jsonResult(withEngineGuide(await client.producePost(`/storyboards/${storyboard_id}/regen/quote`, { ...(model ? { model } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
+      jsonResult(await videoQuote(() => client.producePost(`/storyboards/${storyboard_id}/regen/quote`, { ...(model ? { model } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'regenerate_shot_video',
@@ -5331,7 +5355,8 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       '整组仍一次成片,所以整组总时长必须在该引擎单段上限内(hailuo-3 15s;seedance-2.5/wan3.0 30s)且支持本剧分辨率,否则 400——' +
       '那种情况改用 update_shot 给个别镜设 video_engine(设了的镜会单独出)。' +
       '报价按逐镜计(整组失败会逐镜兜底,逐镜是上界),正常路径实扣通常更低。' +
-      ENGINE_COMPARE_HINT('带上该引擎作为 video_engine 重新 quote_regenerate_scene_group') + '整组总时长超该引擎单段上限、或引擎不支持整组生成的,标 available=false;cheapest = 能报出价的引擎里最省的那个。',
+      ENGINE_COMPARE_HINT('带上该引擎作为 video_engine 重新 quote_regenerate_scene_group') + '整组总时长超该引擎单段上限、或引擎不支持整组生成的,标 available=false;cheapest = 能报出价的引擎里最省的那个。' +
+      ENGINE_UNAVAILABLE_HINT('带上该引擎作为 video_engine '),
     {
       episode_id: z.number().int().positive(),
       shot_numbers: z.array(z.number().int().positive()).min(1).describe('这一组的镜号(storyboard_number,见 get_scene_group_plan)'),
@@ -5339,7 +5364,7 @@ export function registerProduceTools(server: McpServer, client: StarReelClient) 
       ...COMPARE_ENGINES_ARG,
     },
     async ({ episode_id, shot_numbers, video_engine, compare_engines }) =>
-      jsonResult(withEngineGuide(await client.producePost(`/episodes/${episode_id}/scene-groups/regenerate/quote`, { shot_numbers, ...(video_engine ? { video_engine } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
+      jsonResult(await videoQuote(() => client.producePost(`/episodes/${episode_id}/scene-groups/regenerate/quote`, { shot_numbers, ...(video_engine ? { video_engine } : {}), ...(compare_engines === false ? {} : { compare_engines: true }) }))),
   )
   server.tool(
     'regenerate_scene_group',

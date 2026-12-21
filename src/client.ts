@@ -156,7 +156,8 @@ export class StarReelClient {
     const text = await res.text()
     let body: any
     try { body = JSON.parse(text) } catch { body = { raw: text.slice(0, 300) } }
-    if (!res.ok) throw new Error(body?.message ?? body?.error ?? `HTTP ${res.status} on ${path}`)
+    // 抛错时附上状态码与回执体：个别工具要把结构化的拒绝回执原样交给 agent（如视频报价 409 MODEL_UNAVAILABLE 的 alternatives）
+    if (!res.ok) throw Object.assign(new Error(body?.message ?? body?.error ?? `HTTP ${res.status} on ${path}`), { status: res.status, body })
     return (body?.data ?? body) as T  // StarReel 信封 {code,data,message}
   }
 
